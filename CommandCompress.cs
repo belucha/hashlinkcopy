@@ -18,22 +18,27 @@ public class CommandCompress : CommandBase
     #endregion
 
     #region private methods
-    HashEntry ReplaceByLink(FileSystemInfo fileSystemInfo, HashEntry hash, int level)
+    HashEntry ReplaceByLink(FileSystemInfo fileSystemInfo, HashEntry hash, int level) => fileSystemInfo switch
     {
-        return hash.IsDirectory ?
-            ReplaceByLink(fileSystemInfo as DirectoryInfo, hash, level) :
-            ReplaceByLink(fileSystemInfo as FileInfo, hash, level);
-    }
+        DirectoryInfo directoryInfo => ReplaceByLink(directoryInfo, hash, level),
+        FileInfo fileInfo => ReplaceByLink(fileInfo, hash, level),
+        _ => throw new NotSupportedException($"{fileSystemInfo} is neither DirectoryInfo nor FileInfo!"),
+    };
 
     HashEntry ReplaceByLink(DirectoryInfo dirInfo, HashEntry hash, int level)
     {
+        if (hash.IsDirectory == false)
+            throw new InvalidOperationException($"{dirInfo} is a directory, but {hash} is a file!");
         var hashPath = GetFullHashPath(hash);
         // either move current file to hash folder or delete it
         dirInfo.Attributes = FileAttributes.Normal;
-        if (Directory.Exists(hashPath)) {
+        if (Directory.Exists(hashPath))
+        {
             duplicateFolders++;
             dirInfo.Delete(true);
-        } else {
+        }
+        else
+        {
             FileRoutines.MoveDirectory(dirInfo.FullName, hashPath);
         }
         // create link
@@ -44,6 +49,8 @@ public class CommandCompress : CommandBase
 
     HashEntry ReplaceByLink(FileInfo fileInfo, HashEntry hash, int level)
     {
+        if (hash.IsDirectory == true)
+            throw new InvalidOperationException($"{fileInfo} is a file, but {hash} a directory!");
         var hashPath = GetFullHashPath(hash);
         // either move current file to hash folder or delete it
         fileInfo.Attributes = FileAttributes.Normal;
@@ -54,32 +61,35 @@ public class CommandCompress : CommandBase
             fileInfo.Delete();
         }
         else
-            File.Move(fileInfo.FullName, hashPath);// otherwise the fileInfo is updated
+        {
+            // otherwise the fileInfo is updated
+            File.Move(fileInfo.FullName, hashPath);
+        }
         // create link
         CreateLink(fileInfo.FullName, hash, level);
         // return new hash (that free's up memory)
         return hash;
     }
 
-    HashEntry Handle(FileSystemInfo fileSystemInfo, int level)
+    HashEntry Handle(FileSystemInfo fileSystemInfo, int level) => fileSystemInfo switch
     {
-        return (fileSystemInfo.Attributes & FileAttributes.Directory) == FileAttributes.Directory ?
-            Handle(fileSystemInfo as DirectoryInfo, level) :
-            Handle(fileSystemInfo as FileInfo, level);
-    }
+        DirectoryInfo directoryInfo => Handle(directoryInfo, level),
+        FileInfo fileInfo => Handle(fileInfo, level),
+        _ => throw new InvalidOperationException($"{fileSystemInfo} is neither a directory nor a file!"),
+    };
 
     HashEntry Handle(FileInfo fileInfo, int level)
     {
         // first check if the file is already a symbolic hash link, if so we are done!
-        var hashEntryPath = Win32.GetJunctionTarget(fileInfo.FullName);
+        var hashEntryPath = fileInfo.LinkTarget;
         if (hashEntryPath != null)
         {
             if (hashEntryPath.StartsWith(HashFolder, StringComparison.InvariantCultureIgnoreCase))
                 return new PathHashEntry(hashEntryPath, typeIndex);
-            Spectre.Console.AnsiConsole.WriteLine("\"{0}\" does not target hash folder \"{1}\" and it is processed like a normal file!", hashEntryPath, HashFolder);
+            AnsiConsole.WriteLine($"\"{hashEntryPath}\" does not target hash folder \"{HashFolder}\" and it is processed like a normal file!");
         }
         // build hash
-        var hash = new FileHashEntry(fileInfo, ProcessHashAction);
+        var hash = new FileHashEntry(fileInfo, HashProvider);
         // replace by symlink
         return new PathHashEntry(ReplaceByLink(fileInfo, hash, level));
     }
@@ -87,16 +97,16 @@ public class CommandCompress : CommandBase
     HashEntry Handle(DirectoryInfo dirInfo, int level)
     {
         // first check if the file is already a symbolic hash link, if so we are done!
-        var hashEntryPath = Win32.GetJunctionTarget(dirInfo.FullName);
+        var hashEntryPath = dirInfo.LinkTarget;
         if (hashEntryPath != null)
         {
             if (hashEntryPath.StartsWith(HashFolder, StringComparison.InvariantCultureIgnoreCase))
                 return new PathHashEntry(hashEntryPath, typeIndex);
-            Spectre.Console.AnsiConsole.WriteLine("\"{0}\" does not target hash folder \"{1}\" and it is processed like a normal folder!", hashEntryPath, HashFolder);
+            AnsiConsole.WriteLine($"\"{hashEntryPath}\" does not target hash folder \"{HashFolder}\" and it is processed like a normal folder!");
         }
         // build hash
         var subItems = dirInfo.GetFileSystemInfos();
-        var hash = new DirectoryHashEntry(dirInfo.Name, subItems.Length);
+        var hash = new DirectoryHashEntry(dirInfo.Name, subItems.Length, HashProvider);
         foreach (var subItem in subItems)
         {
             // handle sub item
@@ -117,7 +127,10 @@ public class CommandCompress : CommandBase
         // determine default hash folder from the first folder (make sure destination path is rooted)
         var firstFolder = Parameters.First();
         if (!Path.IsPathRooted(firstFolder))
-            firstFolder = Path.GetFullPath(Path.Combine(Path.GetPathRoot(Directory.GetCurrentDirectory()), firstFolder));
+        {
+            var root = Path.GetPathRoot(Directory.GetCurrentDirectory());
+            firstFolder = Path.GetFullPath(root != null ? Path.Combine(root, firstFolder) : firstFolder);
+        }
         // check for empty hash directories -> use default if none was given
         if (string.IsNullOrEmpty(HashFolder))
             HashFolder = GetDefaultHashDir(firstFolder);
@@ -126,8 +139,7 @@ public class CommandCompress : CommandBase
     protected override int DoOperation()
     {
         // transform to FileSystemInfo
-        var sources = Parameters
-            .Select(p => Directory.Exists(p) ? (FileSystemInfo)new DirectoryInfo(p) : (FileSystemInfo)new FileInfo(p));
+        var sources = Parameters.Select<string, FileSystemInfo>(p => Directory.Exists(p) ? new DirectoryInfo(p) : new FileInfo(p));
 
         // prep hash folder
         PrepareHashDirectory();

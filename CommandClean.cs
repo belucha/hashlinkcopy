@@ -1,6 +1,4 @@
-﻿using Spectre.Console;
-
-namespace de.intronik.backup;
+﻿namespace de.intronik.backup;
 
 [Command("clean", Syntax = "folders to scan", Description = "Removes unused hash entries from the hash folder.", MinParameterCount = 1, MaxParameterCount = int.MaxValue)]
 public class CommandClean : CommandBase
@@ -14,19 +12,22 @@ public class CommandClean : CommandBase
     [Option(EmptyValue = "true", ShortDescription = "Enable delete operation")]
     public bool EnableDelete { get; set; }
 
-    string PromptInput(string prompt, params object[] args)
+    string? PromptInput(string prompt, params object[] args)
     {
         return PromptInput(null, prompt, args);
     }
 
-    string PromptInput(Func<string, bool> inputOkPredicate, string prompt, params object[] args)
+    string? PromptInput(Func<string?, bool>? inputOkPredicate, string prompt, params object[] args)
     {
         while (true)
         {
-            AnsiConsole.Write(String.Format(prompt, args));
-            var answer = Console.ReadLine().Trim();
-            if (inputOkPredicate == null || inputOkPredicate(answer))
+            var formattedPrompt = String.Format(prompt, args);
+            AnsiConsole.Write(formattedPrompt);
+            var answer = Console.ReadLine()?.Trim();
+            if (inputOkPredicate?.Invoke(answer) ?? true)
+            {
                 return answer;
+            }
         }
     }
 
@@ -36,7 +37,7 @@ public class CommandClean : CommandBase
         if (hashEntryPath == null) return true;
         if (!hashEntryPath.StartsWith(HashFolder, StringComparison.InvariantCultureIgnoreCase))
         {
-            AnsiConsole.WriteLine("\"{0}\" does not target hash folder \"{1}\" and it is ignored!", hashEntryPath, HashFolder);
+            AnsiConsole.WriteLine($"\"{hashEntryPath}\" does not target hash folder \"{HashFolder}\" and it is ignored!");
             return false;
         }
         var hashEntry = new PathHashEntry(hashEntryPath, typeIndex);
@@ -48,8 +49,15 @@ public class CommandClean : CommandBase
             if (!usedHashs.ContainsKey(hashEntry))
             {
                 usedHashs[hashEntry] = true;
-                foreach (var fileEntry in Directory.GetFileSystemEntries(hashEntryPath))
-                    marked &= MarkHashEntryAsUsed(Win32.GetJunctionTarget(fileEntry), level + 1);
+                var hashDir = new DirectoryInfo(hashEntryPath);
+                foreach (var fileSystemInfo in hashDir.GetFileSystemInfos())
+                {
+                    var link = fileSystemInfo.LinkTarget;
+                    if (link != null)
+                    {
+                        marked &= MarkHashEntryAsUsed(link, level + 1);
+                    }
+                }
             }
             return marked;
         }
@@ -65,13 +73,14 @@ public class CommandClean : CommandBase
 
     public void CheckDirectories(DirectoryInfo directory, int level = 0)
     {
-        if (directory == null) return;
         try
         {
             foreach (var entry in directory.GetFileSystemInfos())
             {
                 if (level < MaxLevel)
+                {
                     AnsiConsole.WriteLine(entry.FullName);
+                }
                 // ignore hash folder                
                 if (entry.FullName.StartsWith(HashFolder, StringComparison.InvariantCultureIgnoreCase))
                     continue;
@@ -80,13 +89,20 @@ public class CommandClean : CommandBase
                 if ((entry.Attributes & FileAttributes.Hidden) == FileAttributes.Hidden)
                     continue;
                 // check if the folder is a symbolic link
-                var t = Win32.GetJunctionTarget(entry.FullName);
+                var t = entry.LinkTarget;
                 if (t != null)
+                {
                     // yes mark as used and we are done, when it could be marked
                     if (MarkHashEntryAsUsed(t, level + 1))
+                    {
                         continue;
+                    }
+                }
                 // descend in directories
-                CheckDirectories(entry as DirectoryInfo, level + 1);
+                if (entry is DirectoryInfo directoryInfo)
+                {
+                    CheckDirectories(directoryInfo, level + 1);
+                }
             }
         }
         catch
@@ -105,7 +121,7 @@ public class CommandClean : CommandBase
         {
             if (!entry.FullName.StartsWith(HashFolder, StringComparison.InvariantCultureIgnoreCase))
             {
-                AnsiConsole.WriteLine("\"{0}\" does not target hash folder \"{1}\" and it is ignored!", entry.FullName, HashFolder);
+                AnsiConsole.WriteLine($"\"{entry.FullName}\" does not target hash folder \"{HashFolder}\" and it is ignored!");
                 return;
             }
             var h = new PathHashEntry(entry.FullName, typeIndex);
@@ -155,12 +171,12 @@ public class CommandClean : CommandBase
     {
         // update hash folder
         if (!Directory.Exists(HashFolder))
-            throw new ArgumentException(String.Format("Invalid hashfolder \"{0}\"!", HashFolder));
+            throw new ArgumentException($"Invalid hashfolder \"{HashFolder}\"!");
         typeIndex = HashFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Length + 1;
         // check on hash dir
         foreach (var dir in Parameters)
         {
-            AnsiConsole.WriteLine("Scanning: \"{0}\"", dir);
+            AnsiConsole.WriteLine($"Scanning: \"{dir}\"");
             CheckDirectories(dir);
         }
         print("Used hashs", usedHashs.Count);

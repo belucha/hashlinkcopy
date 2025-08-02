@@ -1,5 +1,4 @@
 ﻿using de.intronik.backup;
-using Spectre.Console;
 
 int errorCode = 0;
 try
@@ -12,12 +11,12 @@ catch (Exception e)
 {
     AnsiConsole.WriteLine();
     AnsiConsole.WriteLine("Error:");
-    AnsiConsole.WriteLine("\t{0,-20}{1}", "Type:", e.GetType().Name);
-    AnsiConsole.WriteLine("\t{0,-20}{1}", "Message:", e.Message);
+    AnsiConsole.WriteLine($"\t{"Type:",-20}{e.GetType().Name}");
+    AnsiConsole.WriteLine($"\t{"Message:",-20}{e.Message}");
     errorCode = 1;
 }
 #if DEBUG
-AnsiConsole.WriteLine("Error code is: {0}", errorCode);
+AnsiConsole.WriteLine($"Error code is: {errorCode}");
 AnsiConsole.WriteLine("Press return!");
 Console.ReadLine();
 #endif

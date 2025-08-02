@@ -66,7 +66,7 @@ public class CommandReduce : CommandBase
         {
             var match = ruleExpression.Match(line);
             if (!match.Success)
-                throw new InvalidOperationException(String.Format("Unkown rule format '{0}'", line));
+                throw new InvalidOperationException($"Unkown rule format '{line}'");
             Count = int.Parse(match.Groups["count"].Value);
             Unit = (Unit)Enum.Parse(typeof(Unit), match.Groups["unit"].Value, true);
             int factor;
@@ -80,7 +80,7 @@ public class CommandReduce : CommandBase
         public Unit Unit { get; private set; }
         public override string ToString()
         {
-            return String.Format("Keep {0} intervals of {1}{2}", Count, Factor != 1 ? Factor.ToString() : "", Unit);
+            return $"Keep {Count} intervals of {(Factor != 1 ? Factor.ToString() : "")}{Unit}";
         }
     }
 

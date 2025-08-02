@@ -1,5 +1,4 @@
-﻿using Spectre.Console;
-using System.Reflection;
+﻿using System.Reflection;
 
 namespace de.intronik.backup;
 
@@ -11,7 +10,7 @@ namespace de.intronik.backup;
     )]
 class CommandHelp : ICommand
 {
-    string[] parameters;
+    string[] parameters = [];
     public string[] Parameters
     {
         set { parameters = value; }
@@ -31,19 +30,22 @@ class CommandHelp : ICommand
         if (command == null)
         {
             if (parameters.Length > 0)
-                AnsiConsole.Write("Unknown command \"{0}\", ", parameters[0]);
+                AnsiConsole.Write($"Unknown command \"{parameters[0]}\", ");
             AnsiConsole.WriteLine("possible commands are:");
             foreach (var c in commandGroups)
-                AnsiConsole.WriteLine("\t{0,-40} - {1}", c.Name + " " + c.Syntax, c.Description);
+                AnsiConsole.WriteLine($"\t{c.Name + " " + c.Syntax,-40} - {c.Description}");
             return parameters.Length == 0 ? 0 : -1;     // in case of unknown command return error
         }
         // get help for a specific command
-        AnsiConsole.WriteLine("Help for command \"{0}\":", command.Name);
-        AnsiConsole.WriteLine("Syntax: \"{0} {1} {2}", OptionParser.ExeName, String.Join("|", command.Names), command.Syntax);
-        AnsiConsole.WriteLine("Parameters: {0}..{1}", command.MinParameterCount, command.MaxParameterCount);
-        AnsiConsole.WriteLine("Description: {0}", command.Description);
+        AnsiConsole.WriteLine($"Help for command \"{command.Name}\":");
+        AnsiConsole.WriteLine($"Syntax: \"{OptionParser.ExeName} {String.Join("|", command.Names)} {command.Syntax}");
+        AnsiConsole.WriteLine($"Parameters: {command.MinParameterCount}..{command.MaxParameterCount}");
+        AnsiConsole.WriteLine($"Description: {command.Description}");
         AnsiConsole.WriteLine("Options:");
-        foreach (var option in OptionAttribute.GetOptions(Activator.CreateInstance(command.Type)))
+        foreach (var option in OptionAttribute.GetOptions(
+            Activator.CreateInstance(command.Type ??
+                   throw new InvalidOperationException($"Missing type for {command}!")) ??
+                throw new InvalidOperationException($"Failed to create {command.Type}!")))
         {
             foreach (var line in option.GetHelpText(true))
                 AnsiConsole.WriteLine("\t" + line);

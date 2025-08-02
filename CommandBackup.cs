@@ -1,12 +1,12 @@
-﻿using System.ComponentModel;
+﻿namespace de.intronik.backup;
 
-namespace de.intronik.backup;
+using System.ComponentModel;
 
 [Command("backup", "copy", "cp", Description = "Creates a backup of all source folders", MinParameterCount = 2)]
 public class CommandBackup : CommandBase
 {
     #region private fields
-    string _destinationDirectory;
+    string _destinationDirectory = "";
     long copiedBytes;
     long copiedFiles;
     long excludedCount;
@@ -18,7 +18,7 @@ public class CommandBackup : CommandBase
     public string TimeStampFormatString { get; set; }
 
     [Option(Name = "ExcludeList", ShortDescription = "name of file with list of excludes")]
-    public string ExcludeListFileName { get; set; }
+    public string? ExcludeListFileName { get; set; }
 
     [Option(Name = "pcf", ShortDescription = "print copied file names", LongDescription = "If set all files that will copied will be printed on console", EmptyValue = "true")]
     public bool PrintCopiedFilenames { get; set; }
@@ -37,7 +37,10 @@ public class CommandBackup : CommandBase
         {
             // make sure destination path is rooted
             if (!Path.IsPathRooted(value))
-                value = Path.GetFullPath(Path.Combine(Path.GetPathRoot(Directory.GetCurrentDirectory()), value));
+            {
+                var root = Path.GetPathRoot(Directory.GetCurrentDirectory());
+                value = Path.GetFullPath(root != null ? Path.Combine(root, value) : value);
+            }
             _destinationDirectory = Path.GetFullPath(value);
             // check for empty hash directories -> use default if none was given
             if (string.IsNullOrEmpty(HashFolder))
@@ -100,8 +103,7 @@ public class CommandBackup : CommandBase
         {
             var items = group.ToArray();
             if (items.Length > 1)
-                throw new ArgumentException(String.Format("The following directories have all the same name \"{1}\" in the target folder:\n{0}",
-                    String.Join("\n", items.Select(i => i.FileSystemInfo.FullName)), group.Key));
+                throw new ArgumentException($"The following directories have all the same name \"{group.Key}\" in the target folder:\n{String.Join("\n", items.Select(i => i.FileSystemInfo.FullName))}");
         }
 
         // check if we have at least one item
@@ -118,44 +120,52 @@ public class CommandBackup : CommandBase
         {
             // TARGET has to be a FOLDER and can NOT be a LINK or FILE
             var path = new DirectoryInfo(DestinationDirectory);
-            while (path != null) {
-                if ((path.Attributes & FileAttributes.ReparsePoint) == FileAttributes.ReparsePoint) {
-                    Spectre.Console.AnsiConsole.WriteLine("error: target path \"{0}\" contains a ReparsePoint!", target.FullName);
-                    throw new InvalidOperationException(String.Format("target path \"{0}\" contains a ReparsePoint!", target.FullName));
+            while (path != null)
+            {
+                if ((path.Attributes & FileAttributes.ReparsePoint) == FileAttributes.ReparsePoint)
+                {
+                    AnsiConsole.WriteLine($"error: target path \"{target.FullName}\" contains a ReparsePoint!");
+                    throw new InvalidOperationException($"target path \"{target.FullName}\" contains a ReparsePoint!");
                 }
-                if ((path.Attributes & FileAttributes.Directory) != FileAttributes.Directory) {
-                    Spectre.Console.AnsiConsole.WriteLine("error: target \"{0}\" allready exists but is not a Directory!", target.FullName);
-                    throw new InvalidOperationException(String.Format("target \"{0}\" exists but is not a Directory!", target.FullName));
+                if ((path.Attributes & FileAttributes.Directory) != FileAttributes.Directory)
+                {
+                    AnsiConsole.WriteLine($"error: target \"{target.FullName}\" allready exists but is not a Directory!");
+                    throw new InvalidOperationException($"target \"{target.FullName}\" exists but is not a Directory!");
                 }
                 path = Directory.GetParent(path.ToString());
             }
             var ts = DateTime.Now.ToString(TimeStampFormatString);
-            Spectre.Console.AnsiConsole.WriteLine("target directory \"{0}\" already exists! appending current time stamp ({1})!", target.FullName, ts);
+            AnsiConsole.WriteLine($"target directory \"{target.FullName}\" already exists! appending current time stamp ({ts})!");
             target = new DirectoryInfo(Path.Combine(target.FullName, ts));
-            if (target.Exists) {
-                Spectre.Console.AnsiConsole.WriteLine("error: target directory \"{0}\" allready exists but is not a Directory!", target.FullName);
-                throw new InvalidOperationException(String.Format("New target directory \"{0}\" also already exists!", target.FullName));
+            if (target.Exists)
+            {
+                AnsiConsole.WriteLine($"error: target directory \"{target.FullName}\" allready exists but is not a Directory!");
+                throw new InvalidOperationException($"New target directory \"{target.FullName}\" also already exists!");
             }
-        } else {
+        }
+        else
+        {
             var path = new DirectoryInfo(DestinationDirectory);
             path = Directory.GetParent(path.ToString());
-            while (path != null) {
-                if ((path.Attributes & FileAttributes.ReparsePoint) == FileAttributes.ReparsePoint) {
-                    Spectre.Console.AnsiConsole.WriteLine("error: target path \"{0}\" contains a ReparsePoint!", target.FullName);
-                    throw new InvalidOperationException(String.Format("target path \"{0}\" contains a ReparsePoint!", target.FullName));
+            while (path != null)
+            {
+                if ((path.Attributes & FileAttributes.ReparsePoint) == FileAttributes.ReparsePoint)
+                {
+                    AnsiConsole.WriteLine($"error: target path \"{target.FullName}\" contains a ReparsePoint!");
+                    throw new InvalidOperationException($"target path \"{target.FullName}\" contains a ReparsePoint!");
                 }
                 path = Directory.GetParent(path.ToString());
             }
-            Spectre.Console.AnsiConsole.WriteLine("using directory \"{0}\" as target", target.FullName);
+            AnsiConsole.WriteLine($"using directory \"{target.FullName}\" as target");
         }
         // make sure the target parent folder exists
-        target.Parent.Create();
+        (target.Parent ?? throw new InvalidOperationException($"Target {target} has no parent folder!")).Create();
         var hashEntry = sources.Count == 1 ? BuildHashEntry(sources.First()) : BuildHashEntry(target.Name, sources);
         if (hashEntry == null)
-            throw new ApplicationException(String.Format("Failed to create link \"{0}\"!", target.FullName));
+            throw new ApplicationException($"Failed to create link \"{target.FullName}\"!");
         // make link
         CreateLink(target.FullName, hashEntry, 1);
-        Spectre.Console.AnsiConsole.WriteLine("Linking of \"{0}\"=>\"{1}\" completed", target.FullName, hashEntry);
+        AnsiConsole.WriteLine($"Linking of \"{target.FullName}\"=>\"{hashEntry}\" completed");
         return 0;
     }
 
@@ -174,32 +184,26 @@ public class CommandBackup : CommandBase
     {
         excludedCount++;
         if (level <= MaxLevel)
-            Spectre.Console.AnsiConsole.WriteLine("\"{0}\" (excluded)", info.FullName);
+        {
+            AnsiConsole.WriteLine($"\"{info.FullName}\" (excluded)");
+        }
     }
 
-    bool FileSystemFilter(FileSystemInfo fileSystemInfo, int level)
-    {
-        //return excludeList.Any(exclude => String.Compare(fileSystemInfo.FullName, exclude, true) == 0);
-        return excludeList.Any(exclude => fileSystemInfo.FullName.ToLower().EndsWith(exclude.ToLower()));
-    }
+    bool FileSystemFilter(FileSystemInfo fileSystemInfo, int level) => excludeList.Any(exclude => fileSystemInfo.FullName.ToLower().EndsWith(exclude.ToLower()));
 
-    CopyFileCallbackAction MyCopyFileCallback(string source, string destination, object state, long totalFileSize, long totalBytesTransferred)
-    {
-        SetTitle("Copy \"{0}\" ({1:0.0%})", source, (double)totalBytesTransferred / (double)totalFileSize);
-        return CopyFileCallbackAction.Continue;
-    }
+    void ReportProgressAsTitle(FileCopyProgress progress) => SetTitle(progress.ToString());
 
     FileHashEntry ProvideHash(FileHashEntry missingHash, int level)
     {
         var targetName = GetFullHashPath(missingHash);
         if (!File.Exists(targetName))
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(targetName));
-            FileRoutines.CopyFile(missingHash.FullName, targetName, CopyFileOptions.AllowDecryptedDestination | CopyFileOptions.Restartable, MyCopyFileCallback, level);
+            Directory.CreateDirectory(Path.GetDirectoryName(targetName) ?? throw new InvalidOperationException($"Unable to determine directory for {targetName}!"));
+            FileRoutines.CopyFile(missingHash.FullName, targetName, progressReporter: ReportProgressAsTitle);
             copiedBytes += missingHash.Length;
             copiedFiles++;
             if (PrintCopiedFilenames)
-                Spectre.Console.AnsiConsole.WriteLine("Copied file #{2}: \"{0}\"=>{1}", missingHash.FullName, missingHash, copiedFiles);
+                AnsiConsole.WriteLine($"Copied file #{copiedFiles}: \"{missingHash.FullName}\"=>{missingHash}");
             File.SetAttributes(targetName, FileAttributes.Normal);
         }
         return missingHash;
@@ -216,7 +220,9 @@ public class CommandBackup : CommandBase
                 Directory.Delete(tmpDirName, true);
             Directory.CreateDirectory(tmpDirName);
             foreach (var kvp in missingHash.Entries)
+            {
                 CreateLink(tmpDirName + kvp.Key, kvp.Value, level + 1);
+            }
             // we are done, rename directory
             FileRoutines.MoveDirectory(tmpDirName, targetName);
         }
@@ -233,53 +239,55 @@ public class CommandBackup : CommandBase
         }
         try
         {
-            if ((sourceItem.FileSystemInfo.Attributes & FileAttributes.Directory) == FileAttributes.Directory)
+            switch (sourceItem.FileSystemInfo)
             {
-                // it's a folder
-                var dirInfo = sourceItem.FileSystemInfo as DirectoryInfo;
-                EnterSourceDirectory(dirInfo, level);
-                return BuildHashEntry(sourceItem.Name, dirInfo.GetFileSystemInfos().Select(f => new SourceItem(f)), level + 1);
-            }
-            else
-            {
-                // is a file
-                var fileInfo = sourceItem.FileSystemInfo as FileInfo;
-                ProcessSourceFile(fileInfo, level);
-                return new PathHashEntry(ProvideHash(new FileHashEntry(fileInfo, ProcessHashAction), level));
+                case DirectoryInfo directoryInfo:
+                    EnterSourceDirectory(directoryInfo, level);
+                    return BuildHashEntry(sourceItem.Name, directoryInfo.GetFileSystemInfos().Select(f => new SourceItem(f)), level + 1);
+                case FileInfo fileInfo:
+                    ProcessSourceFile(fileInfo, level);
+                    return new PathHashEntry(ProvideHash(new FileHashEntry(fileInfo, HashProvider), level));
+                default:
+                    throw new InvalidOperationException($"{sourceItem.FileSystemInfo} is neither Directory nor File!");
             }
         }
-        catch (ArgumentException e) {
+        catch (ArgumentException e)
+        {
             // Illegales Zeichen im Pfad.
             HandleError(sourceItem.FileSystemInfo, e);
-            Spectre.Console.AnsiConsole.WriteLine("{0} excluded because it contains inaccessable data", sourceItem.FileSystemInfo.FullName);
+            AnsiConsole.WriteLine($"{sourceItem.FileSystemInfo.FullName} excluded because it contains inaccessable data");
             return null;
         }
-        catch (IOException e) {
+        catch (IOException e)
+        {
             HandleError(sourceItem.FileSystemInfo, e);
             return null;
         }
-        catch (Win32Exception e) {
+        catch (Win32Exception e)
+        {
             HandleError(sourceItem.FileSystemInfo, e);
             return null;
         }
-        catch (UnauthorizedAccessException e) {
+        catch (UnauthorizedAccessException e)
+        {
             HandleError(sourceItem.FileSystemInfo, e);
             return null;
         }
-        catch (Exception e) {
+        catch (Exception e)
+        {
             // print some details, on source of error
             HandleError(sourceItem.FileSystemInfo, e);
-            throw e;
+            throw;
         }
     }
 
     HashEntry BuildHashEntry(string name, IEnumerable<SourceItem> sourceItems, int level = 0)
     {
         // required to throw error on correct entry
-        FileSystemInfo currentEntry = null;
+        FileSystemInfo? currentEntry = null;
         try
         {
-            var directoryEntry = new DirectoryHashEntry(name, 100);
+            var directoryEntry = new DirectoryHashEntry(name, 100, HashProvider);
             foreach (var sourceItem in sourceItems)
             {
                 // start link generation in first directory level

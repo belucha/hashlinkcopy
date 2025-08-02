@@ -1,5 +1,4 @@
 ﻿using System.Text;
-using System.Security.Cryptography;
 
 namespace de.intronik.backup;
 
@@ -8,35 +7,21 @@ namespace de.intronik.backup;
 /// </summary>
 public abstract class HashEntry
 {
-    public static HashAlgorithm HashProvider = SHA1.Create();
     protected abstract bool GetIsDirectory();
     protected abstract byte[] GetHash();
 
     /// <summary>
     /// True, when the entry is a directory, false when it is a file
     /// </summary>
-    public bool IsDirectory { get { return GetIsDirectory(); } }
+    public bool IsDirectory => GetIsDirectory();
 
     /// <summary>
     /// Returns the HashCode for this Entry
     /// </summary>
-    public byte[] Hash { get { return GetHash(); } }
-    public override int GetHashCode()
-    {
-        return BitConverter.ToInt32(Hash, 0);
-    }
-
-    public override bool Equals(object obj)
-    {
-        var hv = obj as HashEntry;
-        return hv != null && hv.IsDirectory == IsDirectory && hv.Hash.SequenceEqual(Hash);
-    }
-
-    public override string ToString()
-    {
-        return ToString(false);
-    }
-
+    public byte[] Hash => GetHash();
+    public override int GetHashCode() => BitConverter.ToInt32(Hash, 0);
+    public override bool Equals(object? obj) => obj is HashEntry hv && hv.IsDirectory == IsDirectory && hv.Hash.SequenceEqual(Hash);
+    public override string ToString() => ToString(false);
     public string ToString(bool tempFile)
     {
         var h = Hash;

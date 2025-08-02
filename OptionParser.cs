@@ -4,11 +4,10 @@ namespace de.intronik.backup;
 
 public class OptionParser : ICommand
 {
-    public static string ExeName;
-    public static ICommand ParseCommandLine(string[] args = null)
+    public static string ExeName = "";
+    public static ICommand ParseCommandLine(string[]? args = null)
     {
-        if (args == null)
-            args = Environment.GetCommandLineArgs();
+        args ??= Environment.GetCommandLineArgs();
         ExeName = Path.GetFileName(args[0]);
         var commandString = args.Skip(1).Where(arg => !arg.StartsWith("--")).FirstOrDefault();
         var parameters = args.Skip(1).Where(arg => !arg.StartsWith("--")).Skip(1).ToArray();
@@ -16,33 +15,32 @@ public class OptionParser : ICommand
         var commandType = String.IsNullOrEmpty(commandString) ? typeof(OptionParser) : Assembly.GetExecutingAssembly().GetTypes()
             .FirstOrDefault(t => t.GetCustomAttributes(typeof(CommandAttribute), true).Cast<CommandAttribute>().Any(c => c.IsMatch(commandString)));
         if (commandType == null)
-            throw new ArgumentException(String.Format("Unknown command \"{0}\" please run \"{1} help\" to get a list of valid commands!", commandString, ExeName));
+            throw new ArgumentException($"Unknown command \"{commandString}\" please run \"{ExeName} help\" to get a list of valid commands!");
         var commandAttribute = commandType.GetCustomAttributes(typeof(CommandAttribute), true).Cast<CommandAttribute>().FirstOrDefault(c => c.IsMatch(commandString));
         if (commandAttribute != null)
         {
             if (parameters.Length < commandAttribute.MinParameterCount)
-                throw new ArgumentException(String.Format("The command {0} requires at least {1} parameters!", commandAttribute.Name, commandAttribute.MinParameterCount));
+                throw new ArgumentException($"The command {commandAttribute.Name} requires at least {commandAttribute.MinParameterCount} parameters!");
             if (parameters.Length > commandAttribute.MaxParameterCount)
-                throw new ArgumentException(String.Format("The command {0} accepts not more than {1} parameters!", commandAttribute.Name, commandAttribute.MaxParameterCount));
+                throw new ArgumentException($"The command {commandAttribute.Name} accepts not more than {commandAttribute.MaxParameterCount} parameters!");
         }
         var obj = Activator.CreateInstance(commandType);
         var command = obj as ICommand;
         if (command == null)
-            throw new InvalidOperationException(String.Format("{0} is not a valid command class!", obj));
+            throw new InvalidOperationException($"{obj} is not a valid command class!");
         command.Parameters = parameters;
         var options = OptionAttribute.GetOptions(command);
         // apply options
         foreach (var optionString in optionStrings)
         {
-            var splitted = optionString.Substring(2).Split(new char[] { '=', ':', }, 2);
+            var splitted = optionString.Substring(2).Split(['=', ':',], 2);
             var name = splitted[0];
-            var value = splitted.Length > 1 ? splitted[1] : null;
+            var value = splitted.Length > 1 ? splitted[1] : "";
             var matches = options.Where(o => o.IsMatch(name)).ToArray();
             if (matches.Length == 0)
-                throw new ArgumentException(String.Format("Unknown option \"{0}\" for \"{1}\"!", optionString, command));
+                throw new ArgumentException($"Unknown option \"{optionString}\" for \"{command}\"!");
             if (matches.Length > 1)
-                throw new ArgumentException(String.Format("Option \"{0}\" is not ambiqus for operation \"{1}\"! Possible matches are: {2}", name, command,
-                    String.Join("|", matches.Select(o => o.GetName()))));
+                throw new ArgumentException($"Option \"{name}\" is not ambiqus for operation \"{command}\"! Possible matches are: {String.Join("|", matches.Select(o => o.GetName()))}");
             matches[0].ApplyValue(value);
         }
         return command;
@@ -52,8 +50,8 @@ public class OptionParser : ICommand
 
     public int Run()
     {
-        Spectre.Console.AnsiConsole.WriteLine("Syntax: {0} command [--option:value]", ExeName);
-        Spectre.Console.AnsiConsole.WriteLine("Run with command \"help\" to get a list of available commands");
+        AnsiConsole.WriteLine($"Syntax: {ExeName} command [--option:value]");
+        AnsiConsole.WriteLine("Run with command \"help\" to get a list of available commands");
         return 0;
     }
 }

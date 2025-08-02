@@ -1,15 +1,15 @@
-﻿using Spectre.Console;
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Text;
 
 namespace de.intronik.backup;
 
 public abstract class CommandBase : ICommand
 {
+    protected readonly IHashProvider HashProvider = new UncachedSha1HashProvider();
     protected const string DefaultHashDir = @"Hash";
     protected int debugSleepTime = 500;
-    protected string[] parameters;
-    protected string _hashDir;
+    protected string[] parameters = [];
+    protected string _hashDir = "";
     protected DateTime StartTime;
     protected DateTime EndTime;
     protected TimeSpan Duration { get { return EndTime.Subtract(StartTime); } }
@@ -17,8 +17,6 @@ public abstract class CommandBase : ICommand
     protected long ProcessedFiles;
     protected long ProcessedFolders;
     protected long ProcessedObjects { get { return ProcessedFiles + ProcessedFolders; } }
-    protected long HashedFiles;
-    protected long HashedBytes;
     protected long FolderLinks;
     protected long FileLinks;
     protected long LinkedObjects { get { return FileLinks + FolderLinks; } }
@@ -45,13 +43,13 @@ public abstract class CommandBase : ICommand
             _hashDir = Path.GetFullPath(value);
             var c = _hashDir.LastOrDefault();
             if (c != Path.DirectorySeparatorChar && c != Path.AltDirectorySeparatorChar)
-                _hashDir = String.Format("{0}{1}", _hashDir, Path.DirectorySeparatorChar);
+                _hashDir = $"{_hashDir}{Path.DirectorySeparatorChar}";
         }
     }
 
     protected void print(string name, object value)
     {
-        AnsiConsole.WriteLine("{0,-20}: {1}", name, value);
+        AnsiConsole.WriteLine($"{name,-20}: {value}");
     }
 
     protected virtual void ShowStatistics()
@@ -67,8 +65,10 @@ public abstract class CommandBase : ICommand
         print("Linked Files", FileLinks);
         print("Linked Folders", FolderLinks);
         print("Linked Objects", LinkedObjects);
-        print("Hashed Bytes", FormatBytes(HashedBytes));
-        print("Hashed Files", HashedFiles);
+        print("Hashed Bytes", FormatBytes(HashProvider.BytesHashed));
+        print("Hashed Files", HashProvider.FilesHashed);
+        print("Cached Hash Files", HashProvider.FilesCached);
+        print("Hashtime", HashProvider.HashTime.TotalSeconds);
         print("%Operations saved", (1d - (double)LinkedObjects / (double)ProcessedObjects).ToString("0.0%"));
     }
 
@@ -80,23 +80,13 @@ public abstract class CommandBase : ICommand
         SetTitle(directory.FullName);
     }
 
-    protected void ProcessHashAction(FileHashEntry.HashAction action, FileInfo file, long processedBytes)
+    protected void HandleError(FileSystemInfo? source, Exception exception)
     {
-        switch (action)
+        if (source != null)
         {
-            case FileHashEntry.HashAction.CalcStart:
-                break;
-            case FileHashEntry.HashAction.CalcEnd:
-                HashedFiles++;
-                HashedBytes += file.Length;
-                break;
+            ErrorCount++;
+            AnsiConsole.WriteLine($"\"{source}\": {exception.GetType().Name}, Message: \"{exception.Message}\"");
         }
-    }
-
-    protected void HandleError(FileSystemInfo source, Exception exception)
-    {
-        ErrorCount++;
-        AnsiConsole.WriteLine("\"{1}\": {0}, Message: \"{2}\"", exception.GetType().Name, source, exception.Message);
     }
 
     [Conditional("DEBUG")]
@@ -149,13 +139,13 @@ public abstract class CommandBase : ICommand
     {
         var units = new string[] { "Byte", "Kb", "Mb", "Gb", };
         if (bytes < 1024)
-            return String.Format("{0}{1}", bytes, units[0]);
+            return $"{bytes}{units[0]}";
         var b = new StringBuilder();
         for (var p = units.Length - 1; p >= 0; p--)
         {
             var c = (bytes >> (p * 10)) & 1023;
             if (c > 0)
-                b.AppendFormat("{0}{1} ", c, units[p]);
+                b.AppendFormat($"{c}{units[p]} ");
         }
         return b.ToString();
     }
@@ -207,39 +197,24 @@ public abstract class CommandBase : ICommand
     }
 
     protected static string GetDefaultHashDir(string destinationPath)
-    {
-        return Path.Combine(Path.GetPathRoot(Path.GetFullPath(destinationPath)), DefaultHashDir) + Path.DirectorySeparatorChar.ToString();
-    }
+        => $"{Path.Combine(Path.GetPathRoot(Path.GetFullPath(destinationPath)) ?? throw new InvalidOperationException($"Failed to obtain root for {destinationPath}!"), DefaultHashDir)}{Path.DirectorySeparatorChar}";
 
-    protected string GetFullHashPath(HashEntry entry, bool tempfolder = false) { return _hashDir + entry.ToString(tempfolder); }
+    protected string GetFullHashPath(HashEntry entry, bool tempfolder = false) => _hashDir + entry.ToString(tempfolder);
 
     protected void CreateLink(string linkName, HashEntry entry, int level)
     {
-        while (true)
+        var hashTargetPath = GetFullHashPath(entry);
+        // remove target drive
+        hashTargetPath = (hashTargetPath.Length > 2 && hashTargetPath[1] == ':') ? hashTargetPath.Substring(2) : hashTargetPath;
+        if (entry.IsDirectory)
         {
-            var hashTargetPath = GetFullHashPath(entry);
-            // remove target drive
-            hashTargetPath = (hashTargetPath.Length > 2 && hashTargetPath[1] == ':') ? hashTargetPath.Substring(2) : hashTargetPath;
-            // create link and set error variable
-            var error = Win32.CreateSymbolicLink(linkName, hashTargetPath, entry.IsDirectory ? Win32.SymbolicLinkFlags.Directory : Win32.SymbolicLinkFlags.File) ? 0 : System.Runtime.InteropServices.Marshal.GetLastWin32Error();
-            switch (error)
-            {
-                case 0:     // ERROR_SUCCESS
-                    if (entry.IsDirectory)
-                        FolderLinks++;
-                    else
-                        FileLinks++;
-                    return;
-                case 80:    // ERROR_FILE_EXISTS
-                case 183:   // ERROR_ALREADY_EXISTS
-                    throw new InvalidOperationException(String.Format("Error creating symbolic link \"{0}\"=>\"{1}\". File or Directory already exists!", linkName, hashTargetPath));
-                case 1314:  // ERROR_PRIVILEGE_NOT_HELD
-                    throw new System.Security.SecurityException("Not enough priveleges to create symbolic links!", new System.ComponentModel.Win32Exception(error));
-                case 2:     // ERROR_FILE_NOT_FOUND
-                case 3:     // ERROR_PATH_NOT_FOUND
-                default:
-                    throw new System.ComponentModel.Win32Exception(error, linkName);
-            }
+            var link = Directory.CreateSymbolicLink(linkName, hashTargetPath);
+            FolderLinks++;
+        }
+        else
+        {
+            var link = File.CreateSymbolicLink(linkName, hashTargetPath);
+            FileLinks++;
         }
     }
 

@@ -6,19 +6,16 @@ public class SourceItem
     {
         var splitted = sourceString.Split(new char[] { '=', }, 2);
         var newSourceString = splitted[0];
-        FileSystemInfo = Directory.Exists(newSourceString) ? (FileSystemInfo)new DirectoryInfo(newSourceString) : (FileSystemInfo)new FileInfo(newSourceString);
+        FileSystemInfo = Directory.Exists(newSourceString) ? new DirectoryInfo(newSourceString) : new FileInfo(newSourceString);
         Name = splitted.Length == 2 ? splitted[1] : FileSystemInfo.Name;
     }
-    public SourceItem(FileSystemInfo fileSystemInfo, string name = null)
+    public SourceItem(FileSystemInfo fileSystemInfo, string? name = null)
     {
         FileSystemInfo = fileSystemInfo;
         Name = String.IsNullOrEmpty(name) ? FileSystemInfo.Name : name;
     }
-    public string Name { get; private set; }
-    public FileSystemInfo FileSystemInfo { get; private set; }
+    public string Name { get; }
+    public FileSystemInfo FileSystemInfo { get; }
 
-    public override string ToString()
-    {
-        return String.Format("{0}={1}", FileSystemInfo.FullName, Name);
-    }
+    public override string ToString() => $"{FileSystemInfo.FullName}={Name}";
 }

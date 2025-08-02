@@ -36,7 +36,7 @@ public class OptionAttribute : Attribute, IComparable<OptionAttribute>
         if (value == null)
             value = EmptyValue;
         if (value == null)
-            throw new ArgumentException(String.Format("Option \"{0}\" requires a value!", GetName()));
+            throw new ArgumentException($"Option \"{GetName()}\" requires a value!");
         try
         {
             property.SetValue(target, TypeDescriptor.GetConverter(property.PropertyType).ConvertFromString(null, CultureInfo.InvariantCulture, value), null);
@@ -44,7 +44,7 @@ public class OptionAttribute : Attribute, IComparable<OptionAttribute>
         catch (Exception innerException)
         {
             // translate exception
-            throw new ArgumentException(String.Format("Unable to set option \"{0}\"={1}, Message: \"{2}\"!", GetName(), value, innerException.Message), innerException);
+            throw new ArgumentException($"Unable to set option \"{GetName()}\"={value}, Message: \"{innerException.Message}\"!", innerException);
         }
 
     }
@@ -62,21 +62,16 @@ public class OptionAttribute : Attribute, IComparable<OptionAttribute>
          *                      Long long long text line 3
          */
         var longForm = String.Format(valueRequired ? "--{0}:{1}" : "--{0}[:{1}]", GetName(), ValueText);
-        yield return String.Format("{0} {1}", longForm.PadRight(20), ShortDescription);
-        yield return "".PadLeft(21) + String.Format("Default: {0}", String.IsNullOrEmpty(DefaultValue) ? String.Format(CultureInfo.InvariantCulture, "{0}", property.GetValue(target, null)) : DefaultValue);
+        yield return $"{longForm.PadRight(20)} {ShortDescription}";
+        yield return "".PadLeft(21) + $"Default: {(String.IsNullOrEmpty(DefaultValue) ? String.Format(CultureInfo.InvariantCulture, "{0}", property.GetValue(target, null)) : DefaultValue)}";
         if (appendLongDescription && String.IsNullOrEmpty(LongDescription) == false)
             foreach (var line in LongDescription.Split('\n'))
                 yield return "".PadLeft(21) + line;
     }
 
-    public int CompareTo(OptionAttribute other)
-    {
-        return Priority.CompareTo(other.Priority);
-    }
+    public int CompareTo(OptionAttribute? other) => other != null ? Priority.CompareTo(other.Priority) : 1;
 
-    public static IEnumerable<OptionAttribute> GetOptions(object target)
-    {
-        return target
+    public static IEnumerable<OptionAttribute> GetOptions(object target) => target
             .GetType()
             .GetProperties()
             .Select(p =>
@@ -86,6 +81,7 @@ public class OptionAttribute : Attribute, IComparable<OptionAttribute>
                 option.SetPropertyAndObject(p, target);
                 return option;
             })
-            .Where(o => o != null);
-    }
+            .Where(o => o != null)
+            .OfType<OptionAttribute>()
+        ;
 }

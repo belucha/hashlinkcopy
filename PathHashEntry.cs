@@ -24,7 +24,7 @@ public class PathHashEntry : HashEntry
             case 'd': _directory = true; break;
             case 'f': _directory = false; break;
             default:
-                throw new InvalidOperationException(String.Format("Unsupported hash filename \"{0}\" entry type '{1}' at index {2} is unknown!", path, path[entryTypeIndex], entryTypeIndex));
+                throw new InvalidOperationException($"Unsupported hash filename \"{path}\" entry type '{path[entryTypeIndex]}' at index {entryTypeIndex} is unknown!");
         }
         entryTypeIndex += 2;
         _hash[0] = Byte.Parse(path.Substring(entryTypeIndex, 2), System.Globalization.NumberStyles.HexNumber);
@@ -34,6 +34,6 @@ public class PathHashEntry : HashEntry
             _hash[i] = Byte.Parse(path.Substring(entryTypeIndex, 2), System.Globalization.NumberStyles.HexNumber);
     }
 
-    protected override bool GetIsDirectory() { return _directory; }
-    protected override byte[] GetHash() { return _hash; }
+    protected override bool GetIsDirectory() => _directory;
+    protected override byte[] GetHash() => _hash;
 }
