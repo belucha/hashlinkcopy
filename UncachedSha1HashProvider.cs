@@ -10,12 +10,11 @@ public sealed class UncachedSha1HashProvider: IHashProvider
     long _filesHashed;
     long _foldersHashed;
     long _bytesHashed;
-    long _hashTimeTicks;
     public long FilesHashed => _filesHashed;
     public long FoldersHashed => _foldersHashed;
     public long FilesCached => 0;
     public long BytesHashed => _bytesHashed;
-    public TimeSpan HashTime => TimeSpan.FromTicks(_hashTimeTicks);
+    public TimeSpan HashTime => _stopwatch.Elapsed;
     public byte[] Hash(FileInfo file)
     {
         _stopwatch.Start();
@@ -24,7 +23,6 @@ public sealed class UncachedSha1HashProvider: IHashProvider
         _filesHashed++;
         _bytesHashed += file.Length;
         _stopwatch.Stop();
-        _hashTimeTicks += _stopwatch.ElapsedTicks;
         return hash;
     }
     public byte[] Hash(IDictionary<string, HashEntry> entries)
@@ -40,7 +38,6 @@ public sealed class UncachedSha1HashProvider: IHashProvider
         }
         var hash = _sha1.ComputeHash(m.ToArray());
         _stopwatch.Stop();
-        _hashTimeTicks += _stopwatch.ElapsedTicks;
         return hash;
     }
 
